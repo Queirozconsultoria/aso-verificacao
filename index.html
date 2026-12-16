@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Verificação de ASO</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f2,#14120f);--card:light-dark(#fff,#1f1c18);--ink:light-dark(#1b1b1b,#efece6);--mut:light-dark(#666,#a9a39a);--ok:#1a7f37;--warn:#b26a00;--no:#c1121f}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:20px}
+main{background:var(--card);max-width:440px;width:100%;border-radius:14px;padding:28px;box-shadow:0 2px 18px #0001}
+h1{font-size:15px;font-weight:600;color:var(--mut);margin:0 0 18px}
+.st{font-size:26px;font-weight:700;margin:0 0 4px}
+.valido{color:var(--ok)}.emitido{color:var(--warn)}.cancelado,.erro{color:var(--no)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:20px 0 0}
+dt{color:var(--mut)}dd{margin:0;font-weight:600}
+footer{margin-top:22px;font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<main>
+<h1>Queiroz Consultoria · Verificação de ASO</h1>
+<p class="st" id="st">Verificando…</p>
+<p id="sub"></p>
+<dl id="dl" hidden></dl>
+<footer>Esta página confirma que o ASO foi emitido pela Queiroz Consultoria. Não mostra dados de saúde.</footer>
+</main>
+<script>
+{
+const TIPOS = { admissional: 'Admissional', demissional: 'Demissional', mudanca_funcao: 'Mudança de função', retorno_trabalho: 'Retorno ao trabalho', periodico: 'Periódico' };
+const ST = { valido: ['ASO válido', 'Exame realizado e registrado.'], emitido: ['Emitido, aguardando exame', 'O ASO foi emitido e o exame ainda não foi registrado.'], cancelado: ['ASO cancelado', 'Este ASO foi cancelado e não tem validade.'] };
+const enc = new TextEncoder();
+const sha = async t => new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t)));
+const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const st = document.getElementById('st'), sub = document.getElementById('sub'), dl = document.getElementById('dl');
+const erro = (t, s) => { st.textContent = t; st.className = 'st erro'; sub.textContent = s; };
+const dataBr = d => d ? d.split('-').reverse().join('/') : '—';
+
+async function main() {
+  const codigo = location.hash.slice(1);
+  if (!/^[A-Za-z0-9_-]{22}$/.test(codigo)) return erro('Código inválido', 'Escaneie novamente o QR do ASO.');
+  const arq = hex(await sha('arquivo:' + codigo)) + '.json';
+  const r = await fetch('v/' + arq, { cache: 'no-store' });
+  if (!r.ok) return erro('ASO não encontrado', 'Este código não corresponde a nenhum ASO emitido.');
+  const { iv, dados } = await r.json();
+  const chave = await crypto.subtle.importKey('raw', await sha('chave:' + codigo), 'AES-GCM', false, ['decrypt']);
+  const reg = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(iv) }, chave, b64(dados))));
+  const [t, s] = ST[reg.status] || ['Situação desconhecida', ''];
+  st.textContent = t; st.className = 'st ' + reg.status; sub.textContent = s;
+  const linhas = [['ASO nº', reg.numero], ['Empresa', reg.empresa], ['Colaborador', reg.colaborador], ['Tipo', TIPOS[reg.tipo] || reg.tipo], ['Data do exame', dataBr(reg.data)], ['Médica', reg.medica]];
+  for (const [k, v] of linhas) {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = v;
+    dl.append(dt, dd);
+  }
+  dl.hidden = false;
+}
+main().catch(() => erro('Não foi possível verificar', 'Tente novamente em instantes.'));
+window.addEventListener('hashchange', () => location.reload());
+}
+</script>
+</body>
+</html>
